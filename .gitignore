@@ -3,3 +3,4 @@ external/arslabrobotics
 external/openarm
 recording/*.mp4
 .python-version
+__pycache__
