@@ -26,7 +26,7 @@ def main(args) -> None:
         backend="onnxruntime",
         draw=args.show_skel,
         filter_type=args.filter_type,
-        filter_enabled=args.filter_on,
+        filter_enabled=args.filter_enabled,
     )
 
     rec = Recorder(
@@ -79,7 +79,7 @@ def parse_arguments() -> argparse.Namespace:
         choices={"cheb1", "cheb2", "butter"},
         help="show the skeleton online",
     )
-    parser.add_argument("--filter_on", default=True, help="enable the filter")
+    parser.add_argument("--filter_enabled", default=True, help="enable the filter")
     # parametri del recorder
     parser.add_argument("--rec", action="store_true", help="enable recording")
     parser.add_argument(

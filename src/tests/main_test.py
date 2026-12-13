@@ -74,6 +74,14 @@ class TestMain(unittest.TestCase):
             "device": "cuda",
             "show_skel": True,
             "filter_type": "cheb1",
+            "filter_enabled": True,
+            "rec": False,
+            "f_path": "./recording",
+            "rec_mode": "csv",
+            "rec_fps": 15.0,
+            "rec_codec": "mp4v",
+            "rec_buf": 150,
+            "rec_ch": None,
         }
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
@@ -81,10 +89,17 @@ class TestMain(unittest.TestCase):
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey")
     @patch("main.step")
+    @patch("main.Recorder")
     @patch("main.HPE_model")
     @patch("main.open_RGB_camera")
     def test_does_nothing_when_rgb_is_false(
-        self, mock_open_cam, mock_hpe_model, mock_step, mock_wait_key, mock_destroy
+        self,
+        mock_open_cam,
+        mock_hpe_model,
+        mock_recorder,
+        mock_step,
+        mock_wait_key,
+        mock_destroy,
     ):
         args = self._make_args(RGB=False, depth=True)
 
@@ -92,6 +107,7 @@ class TestMain(unittest.TestCase):
 
         mock_open_cam.assert_not_called()
         mock_hpe_model.assert_not_called()
+        mock_recorder.assert_not_called()
         mock_step.assert_not_called()
         mock_wait_key.assert_not_called()
         mock_destroy.assert_not_called()
@@ -99,10 +115,17 @@ class TestMain(unittest.TestCase):
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey")
     @patch("main.step")
+    @patch("main.Recorder")
     @patch("main.HPE_model")
     @patch("main.open_RGB_camera", return_value=None)
     def test_returns_early_when_camera_fails_to_open(
-        self, mock_open_cam, mock_hpe_model, mock_step, mock_wait_key, mock_destroy
+        self,
+        mock_open_cam,
+        mock_hpe_model,
+        mock_recorder,
+        mock_step,
+        mock_wait_key,
+        mock_destroy,
     ):
         args = self._make_args(max_fps=25, show_fps=True, cam_h=720, cam_w=1280)
 
@@ -110,6 +133,7 @@ class TestMain(unittest.TestCase):
 
         mock_open_cam.assert_called_once_with(720, 1280, True, 25)
         mock_hpe_model.assert_not_called()
+        mock_recorder.assert_not_called()
         mock_step.assert_not_called()
         mock_wait_key.assert_not_called()
         mock_destroy.assert_not_called()
@@ -117,14 +141,22 @@ class TestMain(unittest.TestCase):
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey", side_effect=[0, ord("a"), ord("q")])
     @patch("main.step")
+    @patch("main.Recorder")
     @patch("main.HPE_model")
     @patch("main.open_RGB_camera")
     def test_runs_loop_until_q_pressed_and_cleans_up(
-        self, mock_open_cam, mock_hpe_model, mock_step, mock_wait_key, mock_destroy
+        self,
+        mock_open_cam,
+        mock_hpe_model,
+        mock_recorder,
+        mock_step,
+        mock_wait_key,
+        mock_destroy,
     ):
         mock_cap = MagicMock()
         mock_open_cam.return_value = mock_cap
         mock_hpe = mock_hpe_model.return_value
+        mock_rec = mock_recorder.return_value
         args = self._make_args(cam_h=480, cam_w=640)
 
         main.main(args)
@@ -136,9 +168,21 @@ class TestMain(unittest.TestCase):
             backend="onnxruntime",
             draw=True,
             filter_type="cheb1",
+            filter_enabled=True,
         )
+        mock_recorder.assert_called_once_with(
+            filepath=main.DEFAULT_REC_DIR,
+            mode="csv",
+            channels=["x", "y"],
+            fps=15.0,
+            codec="mp4v",
+            buffer_size=150,
+            enabled=False,
+            metadata=vars(args),
+        )
+        mock_rec.start.assert_called_once()
         self.assertEqual(mock_step.call_count, 3)
-        mock_step.assert_called_with(mock_cap, mock_hpe)
+        mock_step.assert_called_with(mock_cap, mock_hpe, mock_rec)
         self.assertEqual(mock_wait_key.call_count, 3)
         mock_cap.release.assert_called_once()
         mock_destroy.assert_called_once()
