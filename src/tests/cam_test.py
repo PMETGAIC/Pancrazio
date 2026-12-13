@@ -233,7 +233,9 @@ class TestStep(unittest.TestCase):
             np.array([[[1.0, 2.0]]]),
             np.array([[0.8]]),
         )
-        mock_rec = self._make_rec(enabled=True, mode="both", channels=["x0", "y0", "s0"])
+        mock_rec = self._make_rec(
+            enabled=True, mode="both", channels=["x0", "y0", "s0"]
+        )
 
         cam.step(mock_cap, mock_hpe, mock_rec, tag="pose")
 
@@ -323,9 +325,7 @@ class TestRecorder(unittest.TestCase):
     def test_record_csv_mode_handles_values_timestamps_and_buffer_flush(
         self, _mock_perf_counter
     ):
-        rec = Recorder(
-            self.root_dir, mode="csv", channels=["c1", "c2"], buffer_size=2
-        )
+        rec = Recorder(self.root_dir, mode="csv", channels=["c1", "c2"], buffer_size=2)
         rec.start()
 
         # Automatic timestamp (100.5 - 100.0 == 0.5) and iterable values
@@ -453,12 +453,12 @@ class TestRecorder(unittest.TestCase):
         self.assertIsNone(rec._file)
         self.assertIsNone(rec._writer)
 
-        with self.assertRaises(RuntimeError):
-            with Recorder(self.root_dir, mode="video") as rec_err:
-                rec_err.record(
-                    frame=np.zeros((8, 8, 3), dtype=np.uint8), timestamp=0.0
-                )
-                raise RuntimeError("boom")
+        with (
+            self.assertRaises(RuntimeError),
+            Recorder(self.root_dir, mode="video") as rec_err,
+        ):
+            rec_err.record(frame=np.zeros((8, 8, 3), dtype=np.uint8), timestamp=0.0)
+            raise RuntimeError("boom")
 
         self.assertIsNone(rec_err._file)
         self.assertIsNone(rec_err._vid)

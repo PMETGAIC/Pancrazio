@@ -36,7 +36,7 @@ class HPE_model:
         draw: bool = False,
         filter_type: str | None = "cheb1",
         filter_cfg: dict | None = None,
-        filter_enabled = False
+        filter_enabled=False,
     ):
         print("Inizializzazione del modello di pose estimation")
         print(

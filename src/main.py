@@ -26,7 +26,7 @@ def main(args) -> None:
         backend="onnxruntime",
         draw=args.show_skel,
         filter_type=args.filter_type,
-        filter_enabled=args.filter_on
+        filter_enabled=args.filter_on,
     )
 
     rec = Recorder(
