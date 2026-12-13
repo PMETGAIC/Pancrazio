@@ -1,4 +1,6 @@
-[submodule "external"]
-	path = external
+[submodule "external/arslabrobotics"]
+	path = external/arslabrobotics
 	url = https://github.com/UniCT-ARSLab/arslabrobotics
+[submodule "external/openarm"]
+	path = external/openarm
 	url = https://github.com/enactic/openarm

@@ -1,6 +1,5 @@
 .venv/ 
-external/arslabrobotics
-external/openarm
 recording/*.mp4
 .python-version
 __pycache__
+*/external/*

@@ -1,8 +1,9 @@
 import cv2
 import time
 from collections import deque
+from models.pose_estimator import HPE_model
 
-timestamps = deque(maxlen=50)
+timestamps = deque(maxlen=30)
 
 
 def open_RGB_camera(
@@ -38,7 +39,7 @@ def draw_meta(frame, text):
     )
 
 
-def step(cap: cv2.VideoCapture) -> None:
+def step(cap: cv2.VideoCapture, hpe: HPE_model) -> None:
     ret, frame = cap.read()
     if not ret:
         print("Error: Impossibile leggere dalla camera.")
@@ -53,4 +54,10 @@ def step(cap: cv2.VideoCapture) -> None:
 
     h, w = frame.shape[:2]
     draw_meta(frame, f"{w}x{h} | {fps:.1f} FPS")
+
+    if hpe is None:
+        print("Error: Impossibile caricare il modello.")
+    else:
+        frame, keypoints, scores = hpe.predict(frame=frame)
+
     cv2.imshow("RGB Camera", frame)
