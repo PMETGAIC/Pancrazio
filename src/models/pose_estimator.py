@@ -36,6 +36,7 @@ class HPE_model:
         draw: bool = False,
         filter_type: str | None = "cheb1",
         filter_cfg: dict | None = None,
+        filter_enabled=False,
     ):
         print("Inizializzazione del modello di pose estimation")
         print(
@@ -49,13 +50,14 @@ class HPE_model:
             FILTERS.get(filter_type.lower(), FILTERS["butter"]) if filter_type else None
         )
         self._filter_cfg = filter_cfg or {
-            "order": 2,
+            "order": 3,
             "typ": "lowpass",
             "ripple": 0.5,
             "fcuts": 4.0,
             "fsamp": 15.0,
         }
         self._filters = None
+        self.filter_enabled = filter_enabled
 
     def _apply_filter(self, keypoints: np.ndarray) -> np.ndarray:
         kpts = np.array(keypoints, dtype=float, copy=True)
@@ -74,7 +76,7 @@ class HPE_model:
 
     def predict(self, frame):
         keypoints, scores = self._model(frame)
-        if self._filter_fn is not None:
+        if self._filter_fn is not None and self.filter_enabled == True:
             keypoints = self._apply_filter(keypoints)
         if self.draw:
             return (

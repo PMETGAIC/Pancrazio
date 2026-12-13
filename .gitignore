@@ -1,7 +1,6 @@
-.venv/ 
-recording/*.mp4
+.venv/
+recording/*
 .python-version
-__pycache__ 
-*/external/* 
+__pycache__
+external/
 *.egg-info*
-./external/*

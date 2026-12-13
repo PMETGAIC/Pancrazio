@@ -1,13 +1,16 @@
 import argparse
+from pathlib import Path
 
 import cv2
 
 from acquisition.cam import open_RGB_camera, step
+from acquisition.recorder import Recorder
 from models.pose_estimator import HPE_model
+
+DEFAULT_REC_DIR = Path(__file__).resolve().parent.parent / "recording/"
 
 
 def main(args) -> None:
-
     # ciclo della camera RGB
     if not args.RGB:
         return
@@ -23,10 +26,23 @@ def main(args) -> None:
         backend="onnxruntime",
         draw=args.show_skel,
         filter_type=args.filter_type,
+        filter_enabled=args.filter_enabled,
     )
 
+    rec = Recorder(
+        filepath=DEFAULT_REC_DIR,
+        mode=args.rec_mode,
+        channels=args.rec_ch or ["x", "y"],
+        fps=args.rec_fps,
+        codec=args.rec_codec,
+        buffer_size=args.rec_buf,
+        enabled=args.rec,
+        metadata=vars(args),
+    )
+
+    rec.start()
     while True:
-        step(cap, hpe)
+        step(cap, hpe, rec)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
@@ -63,6 +79,27 @@ def parse_arguments() -> argparse.Namespace:
         choices={"cheb1", "cheb2", "butter"},
         help="show the skeleton online",
     )
+    parser.add_argument("--filter_enabled", default=True, help="enable the filter")
+    # parametri del recorder
+    parser.add_argument("--rec", action="store_true", help="enable recording")
+    parser.add_argument(
+        "--f_path", type=str, default="./recording", help="output directory"
+    )
+    parser.add_argument(
+        "--rec_mode",
+        type=str,
+        default="csv",
+        choices=["csv", "video", "both"],
+        help="recording mode",
+    )
+    parser.add_argument("--rec_fps", type=float, default=15.0, help="video fps")
+    parser.add_argument(
+        "--rec_codec", type=str, default="mp4v", help="video fourcc codec"
+    )
+    parser.add_argument(
+        "--rec_buf", type=int, default=150, help="csv flush buffer size"
+    )
+    parser.add_argument("--rec_ch", nargs="+", default=None, help="csv channel names")
 
     arg = parser.parse_args()
     if arg.RGB == arg.depth:
