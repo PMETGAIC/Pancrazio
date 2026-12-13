@@ -1,10 +1,10 @@
 import numpy as np
-from rtmlib import Body, PoseTracker, Wholebody, draw_skeleton
 from arslabrobotics.filters import (
+    ButterworthFilter,
     Chebysev1Filter,
     Chebysev2Filter,
-    ButterworthFilter,
 )
+from rtmlib import Body, PoseTracker, Wholebody, draw_skeleton
 
 REGISTRY = {
     "whole_light": lambda d, b: Wholebody(mode="lightweight", backend=b, device=d),
@@ -48,9 +48,13 @@ class HPE_model:
         self._filter_fn = (
             FILTERS.get(filter_type.lower(), FILTERS["butter"]) if filter_type else None
         )
-        self._filter_cfg = filter_cfg or {"order": 2, "typ": "lowpass", "ripple": 0.5,
-    "fcuts": 4.0,
-    "fsamp": 15.0}
+        self._filter_cfg = filter_cfg or {
+            "order": 2,
+            "typ": "lowpass",
+            "ripple": 0.5,
+            "fcuts": 4.0,
+            "fsamp": 15.0,
+        }
         self._filters = None
 
     def _apply_filter(self, keypoints: np.ndarray) -> np.ndarray:

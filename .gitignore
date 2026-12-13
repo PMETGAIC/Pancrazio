@@ -4,4 +4,4 @@ recording/*.mp4
 __pycache__ 
 */external/* 
 *.egg-info*
- 
+./external/*

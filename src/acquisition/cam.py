@@ -1,6 +1,8 @@
-import cv2
 import time
 from collections import deque
+
+import cv2
+
 from models.pose_estimator import HPE_model
 
 timestamps = deque(maxlen=30)
@@ -58,6 +60,6 @@ def step(cap: cv2.VideoCapture, hpe: HPE_model) -> None:
     if hpe is None:
         print("Error: Impossibile caricare il modello.")
     else:
-        frame, keypoints, scores = hpe.predict(frame=frame)
+        frame, _keypoints, _scores = hpe.predict(frame=frame)
 
     cv2.imshow("RGB Camera", frame)

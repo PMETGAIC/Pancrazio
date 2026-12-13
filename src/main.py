@@ -1,8 +1,9 @@
-import cv2
-from acquisition.cam import open_RGB_camera, draw_meta, step
-from models.pose_estimator import HPE_model
 import argparse
-import sys
+
+import cv2
+
+from acquisition.cam import open_RGB_camera, step
+from models.pose_estimator import HPE_model
 
 
 def main(args) -> None:
