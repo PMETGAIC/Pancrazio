@@ -15,7 +15,11 @@ def main(args) -> None:
 
     # definizione del modello
     hpe = HPE_model(
-        args.HPE_mode, device=args.device, backend="onnxruntime", draw=args.show_skel
+        args.HPE_mode,
+        device=args.device,
+        backend="onnxruntime",
+        draw=args.show_skel,
+        filter_type=args.filter_type,
     )
 
     while True:
@@ -48,6 +52,13 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--show_skel", type=bool, default=True, help="show the skeleton online"
+    )
+    parser.add_argument(
+        "--filter_type",
+        type=str,
+        default="cheb1",
+        choices={"cheb1, cheb2, butt"},
+        help="show the skeleton online",
     )
 
     arg = parser.parse_args()
