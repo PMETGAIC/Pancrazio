@@ -1,0 +1,4 @@
+uv
+black
+opencv-python
+rtmlib
