@@ -63,18 +63,18 @@ class TestParseArguments(unittest.TestCase):
 class TestMain(unittest.TestCase):
     @staticmethod
     def _make_args(**overrides) -> argparse.Namespace:
-        defaults = dict(
-            RGB=True,
-            depth=False,
-            max_fps=30,
-            show_fps=False,
-            cam_h=640,
-            cam_w=480,
-            HPE_mode="whole_light",
-            device="cuda",
-            show_skel=True,
-            filter_type="cheb1",
-        )
+        defaults = {
+            "RGB": True,
+            "depth": False,
+            "max_fps": 30,
+            "show_fps": False,
+            "cam_h": 640,
+            "cam_w": 480,
+            "HPE_mode": "whole_light",
+            "device": "cuda",
+            "show_skel": True,
+            "filter_type": "cheb1",
+        }
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
