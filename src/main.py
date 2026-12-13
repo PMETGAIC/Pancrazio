@@ -75,7 +75,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--filter_type",
         type=str,
-        default="cheb1",
+        default="cheb2",
         choices={"cheb1", "cheb2", "butter"},
         help="show the skeleton online",
     )
