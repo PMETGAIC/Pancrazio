@@ -80,11 +80,13 @@ class TestStep(unittest.TestCase):
     def test_returns_early_when_read_fails(self, mock_draw_meta, mock_imshow):
         mock_cap = MagicMock()
         mock_cap.read.return_value = (False, None)
+        mock_hpe = MagicMock()
 
-        cam.step(mock_cap)
+        cam.step(mock_cap, mock_hpe)
 
         self.assertEqual(len(cam.timestamps), 0)
         mock_draw_meta.assert_not_called()
+        mock_hpe.predict.assert_not_called()
         mock_imshow.assert_not_called()
 
     @patch("acquisition.cam.cv2.imshow")
@@ -96,11 +98,14 @@ class TestStep(unittest.TestCase):
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
         mock_cap = MagicMock()
         mock_cap.read.return_value = (True, frame)
+        mock_hpe = MagicMock()
+        mock_hpe.predict.return_value = (frame, None, None)
 
-        cam.step(mock_cap)
+        cam.step(mock_cap, mock_hpe)
 
         self.assertEqual(len(cam.timestamps), 1)
         mock_draw_meta.assert_called_once_with(frame, "640x480 | 0.0 FPS")
+        mock_hpe.predict.assert_called_once_with(frame=frame)
         mock_imshow.assert_called_once_with("RGB Camera", frame)
 
     @patch("acquisition.cam.cv2.imshow")
@@ -112,10 +117,12 @@ class TestStep(unittest.TestCase):
         frame = np.zeros((240, 320, 3), dtype=np.uint8)
         mock_cap = MagicMock()
         mock_cap.read.return_value = (True, frame)
+        mock_hpe = MagicMock()
+        mock_hpe.predict.return_value = (frame, None, None)
 
-        cam.step(mock_cap)
-        cam.step(mock_cap)
-        cam.step(mock_cap)
+        cam.step(mock_cap, mock_hpe)
+        cam.step(mock_cap, mock_hpe)
+        cam.step(mock_cap, mock_hpe)
 
         self.assertEqual(len(cam.timestamps), 3)
         self.assertEqual(
@@ -126,6 +133,7 @@ class TestStep(unittest.TestCase):
                 call(frame, "320x240 | 10.0 FPS"),
             ],
         )
+        self.assertEqual(mock_hpe.predict.call_count, 3)
         self.assertEqual(mock_imshow.call_count, 3)
 
     @patch("acquisition.cam.cv2.imshow")
@@ -137,13 +145,32 @@ class TestStep(unittest.TestCase):
         frame = np.zeros((100, 200, 3), dtype=np.uint8)
         mock_cap = MagicMock()
         mock_cap.read.return_value = (True, frame)
+        mock_hpe = MagicMock()
+        mock_hpe.predict.return_value = (frame, None, None)
 
-        cam.step(mock_cap)
-        cam.step(mock_cap)
+        cam.step(mock_cap, mock_hpe)
+        cam.step(mock_cap, mock_hpe)
 
         # (2 - 1) / 1e-6 == 1_000_000.0 FPS
         mock_draw_meta.assert_called_with(frame, "200x100 | 1000000.0 FPS")
+        self.assertEqual(mock_hpe.predict.call_count, 2)
         self.assertEqual(mock_imshow.call_count, 2)
+
+    @patch("acquisition.cam.cv2.imshow")
+    @patch("acquisition.cam.draw_meta")
+    @patch("acquisition.cam.time.perf_counter", return_value=1.0)
+    def test_handles_none_hpe_gracefully(
+        self, _mock_perf_counter, mock_draw_meta, mock_imshow
+    ):
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        mock_cap = MagicMock()
+        mock_cap.read.return_value = (True, frame)
+
+        cam.step(mock_cap, None)
+
+        self.assertEqual(len(cam.timestamps), 1)
+        mock_draw_meta.assert_called_once_with(frame, "640x480 | 0.0 FPS")
+        mock_imshow.assert_called_once_with("RGB Camera", frame)
 
 
 if __name__ == "__main__":
