@@ -1,8 +1,4 @@
 opencv-python
 rtmlib
 pyserial
-<<<<<<< HEAD
 scipy
-=======
-scipy
->>>>>>> 348cbe9 (Add scipy to requirements)
