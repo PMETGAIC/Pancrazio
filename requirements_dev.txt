@@ -1,4 +1,6 @@
 uv
 black
+ruff
+pytest
 opencv-python
 rtmlib
