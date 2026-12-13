@@ -50,10 +50,10 @@ class HPE_model:
             FILTERS.get(filter_type.lower(), FILTERS["butter"]) if filter_type else None
         )
         self._filter_cfg = filter_cfg or {
-            "order": 3,
+            "order": 2,
             "typ": "lowpass",
             "ripple": 0.5,
-            "fcuts": 4.0,
+            "fcuts": 6.0,
             "fsamp": 15.0,
         }
         self._filters = None
