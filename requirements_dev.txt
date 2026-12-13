@@ -3,5 +3,6 @@ black
 ruff
 pytest
 opencv-python
-rtmlib
-scipy
+rtmlib 
+scipy 
+pyserial 
