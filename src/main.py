@@ -9,10 +9,12 @@ from models.pose_estimator import HPE_model
 def main(args) -> None:
 
     # ciclo della camera RGB
-    if args.RGB:
-        cap = open_RGB_camera(args.cam_h, args.cam_w, args.show_fps, args.max_fps)
-        if cap is None:
-            return
+    if not args.RGB:
+        return
+
+    cap = open_RGB_camera(args.cam_h, args.cam_w, args.show_fps, args.max_fps)
+    if cap is None:
+        return
 
     # definizione del modello
     hpe = HPE_model(
@@ -58,7 +60,7 @@ def parse_arguments() -> argparse.Namespace:
         "--filter_type",
         type=str,
         default="cheb1",
-        choices={"cheb1, cheb2, butt"},
+        choices={"cheb1", "cheb2", "butter"},
         help="show the skeleton online",
     )
 
