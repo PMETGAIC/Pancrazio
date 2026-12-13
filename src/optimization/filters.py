@@ -89,7 +89,9 @@ def _plot_triplet(
 
     sc = axes[1].scatter(xv, yv, c=tv, cmap="viridis", s=8)
     axes[1].invert_yaxis()
-    axes[1].set(title=f"{tag}Traiettoria 2D KP {kp_idx}", xlabel="x [px]", ylabel="y [px]")
+    axes[1].set(
+        title=f"{tag}Traiettoria 2D KP {kp_idx}", xlabel="x [px]", ylabel="y [px]"
+    )
     axes[1].set_aspect("equal", adjustable="datalim")
     fig.colorbar(sc, ax=axes[1], label="t [s]")
     axes[1].grid(True, alpha=0.3)
