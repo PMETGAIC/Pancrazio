@@ -1,5 +1,5 @@
 .venv/ 
-recording/*.mp4
+recording/*
 .python-version
 __pycache__ 
 */external/* 

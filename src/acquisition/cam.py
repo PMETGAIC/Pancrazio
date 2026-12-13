@@ -2,7 +2,9 @@ import time
 from collections import deque
 
 import cv2
+import numpy as np
 
+from acquisition.recorder import Recorder
 from models.pose_estimator import HPE_model
 
 timestamps = deque(maxlen=30)
@@ -41,25 +43,45 @@ def draw_meta(frame, text):
     )
 
 
-def step(cap: cv2.VideoCapture, hpe: HPE_model) -> None:
+def _pack_hpe(keypoints, scores, n_cols: int):
+    if keypoints is None or scores is None or len(keypoints) == 0:
+        return [np.nan] * n_cols
+    kp, sc = np.asarray(keypoints), np.asarray(scores)
+    if kp.ndim == 3:
+        kp, sc = kp[0], sc[0]
+    return np.concatenate([kp.ravel(), sc.ravel()]).tolist()
+
+
+def step(cap: cv2.VideoCapture, hpe: HPE_model, rec: Recorder, tag: str = "") -> None:
     ret, frame = cap.read()
     if not ret:
         print("Error: Impossibile leggere dalla camera.")
         return
 
-    timestamps.append(time.perf_counter())
+    t_now = time.perf_counter()
+    raw_frame = frame.copy() if rec.enabled and rec.mode in ("video", "both") else None
+
+    timestamps.append(t_now)
     fps = (
         (len(timestamps) - 1) / max(timestamps[-1] - timestamps[0], 1e-6)
         if len(timestamps) > 1
         else 0.0
     )
 
+    keypoints, scores = None, None
+    if hpe is None:
+        print("Error: Impossibile caricare il modello.")
+    elif hpe.filter_enabled == True:
+        frame, keypoints, scores = hpe.predict(frame=frame)
+
     h, w = frame.shape[:2]
     draw_meta(frame, f"{w}x{h} | {fps:.1f} FPS")
 
-    if hpe is None:
-        print("Error: Impossibile caricare il modello.")
-    else:
-        frame, _keypoints, _scores = hpe.predict(frame=frame)
+    values = (
+        _pack_hpe(keypoints, scores, len(rec.channels))
+        if rec.enabled and rec.mode in ("csv", "both")
+        else None
+    )
+    rec.record(values=values, frame=raw_frame, timestamp=t_now, tag=tag)
 
     cv2.imshow("RGB Camera", frame)
