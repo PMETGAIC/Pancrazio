@@ -7,3 +7,9 @@
 [submodule "src/external/openarmx_ros2"]
 	path = src/external/openarmx_ros2
 	url = https://github.com/openarmx/openarmx_ros2
+[submodule "src/external/openarmx_mujoco"]
+	path = src/external/openarmx_mujoco
+	url = https://github.com/openarmx/openarmx_mujoco
+[submodule "src/external/openarmx_description"]
+	path = src/external/openarmx_description
+	url = https://github.com/openarmx/openarmx_description
