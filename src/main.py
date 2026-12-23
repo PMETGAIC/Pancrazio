@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 
-from acquisition import cam  
+from acquisition import cam
 from acquisition.recorder import Recorder
 from models.pose_estimator import HPE_model
 
@@ -27,6 +27,7 @@ def main(args) -> None:
         draw=args.show_skel,
         filter_type=args.filter_type,
         filter_enabled=args.filter_enabled,
+        skeleton_plot=args.skeleton_plot,
     )
 
     rec = Recorder(
@@ -42,8 +43,7 @@ def main(args) -> None:
 
     rec.start()
     while True:
-        pose = cam.step(cap, hpe, rec)
-        print(pose)
+        cam.step(cap, hpe, rec)
 
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
@@ -82,6 +82,7 @@ def parse_arguments() -> argparse.Namespace:
         help="show the skeleton online",
     )
     parser.add_argument("--filter_enabled", default=True, help="enable the filter")
+    parser.add_argument("--skeleton_plot", default=True, help="enable skeleton filter")
     # parametri del recorder
     parser.add_argument("--rec", action="store_true", help="enable recording")
     parser.add_argument(

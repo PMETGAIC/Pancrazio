@@ -4,3 +4,6 @@
 [submodule "external/openarm"]
 	path = src/external/openarm
 	url = https://github.com/enactic/openarm
+[submodule "src/external/openarmx_ros2"]
+	path = src/external/openarmx_ros2
+	url = https://github.com/openarmx/openarmx_ros2
