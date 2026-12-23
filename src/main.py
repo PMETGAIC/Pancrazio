@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 
-from acquisition.cam import open_RGB_camera, step
+from acquisition import cam  
 from acquisition.recorder import Recorder
 from models.pose_estimator import HPE_model
 
@@ -15,7 +15,7 @@ def main(args) -> None:
     if not args.RGB:
         return
 
-    cap = open_RGB_camera(args.cam_h, args.cam_w, args.show_fps, args.max_fps)
+    cap = cam.open_RGB_camera(args.cam_h, args.cam_w, args.show_fps, args.max_fps)
     if cap is None:
         return
 
@@ -42,7 +42,9 @@ def main(args) -> None:
 
     rec.start()
     while True:
-        step(cap, hpe, rec)
+        pose = cam.step(cap, hpe, rec)
+        print(pose)
+
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 

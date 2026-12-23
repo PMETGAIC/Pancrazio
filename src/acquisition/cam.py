@@ -52,7 +52,7 @@ def _pack_hpe(keypoints, scores, n_cols: int):
     return np.concatenate([kp.ravel(), sc.ravel()]).tolist()
 
 
-def step(cap: cv2.VideoCapture, hpe: HPE_model, rec: Recorder, tag: str = "") -> None:
+def step(cap: cv2.VideoCapture, hpe: HPE_model, rec: Recorder, tag: str = ""):
     ret, frame = cap.read()
     if not ret:
         print("Error: Impossibile leggere dalla camera.")
@@ -82,6 +82,7 @@ def step(cap: cv2.VideoCapture, hpe: HPE_model, rec: Recorder, tag: str = "") ->
         if rec.enabled and rec.mode in ("csv", "both")
         else None
     )
-    rec.record(values=values, frame=raw_frame, timestamp=t_now, tag=tag)
 
+    rec.record(values=values, frame=raw_frame, timestamp=t_now, tag=tag)
     cv2.imshow("RGB Camera", frame)
+    return keypoints

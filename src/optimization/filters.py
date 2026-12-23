@@ -152,6 +152,7 @@ def _update_triplet(
 
 
 def plot_run(run_path, kp_idx=120, show=True):
+
     t, header, rows = load_run(Path(run_path))
     x, y = get_kp(header, rows, kp_idx)
 
@@ -209,8 +210,8 @@ def compare_filters(
     kp_idx: int = 120,
     order: int = 2,
     fcut: float = 4.0,
-    ripple: float = 1.0,
-    att: float = 20.0,
+    ripple: float = 0.2,
+    att: float = 40.0,
     step_hz: float = 0.25,
     show: bool = True,
 ):
@@ -222,9 +223,10 @@ def compare_filters(
 
     dt = np.diff(t)
     fs = 1.0 / np.median(dt)
-    min_fc = 0.1
-    max_fc = round(0.49 * fs, 2)
+    min_fc, max_fc = 0.1, round(0.49 * fs, 2)
+    min_ord, max_ord = 1, 10
     fc = float(np.clip(fcut, min_fc, max_fc))
+    order = int(np.clip(order, min_ord, max_ord))
 
     valid = np.isfinite(x) & np.isfinite(y)
     tv, xv, yv = t[valid], x[valid], y[valid]
@@ -234,8 +236,7 @@ def compare_filters(
     _disable_arrow_nav_keys()
 
     factories = build_filters(fs, order=order, fcut=fc, ripple=ripple, att=att)
-    results = {}
-    artists_by_name = {}
+    results, artists_by_name = {}, {}
 
     fig, axes = plt.subplots(len(factories), 3, figsize=(15, 4.0 * len(factories)))
     for row_idx, (name, make_flt) in enumerate(factories.items()):
@@ -244,78 +245,72 @@ def compare_filters(
         results[name] = (fx_sig, fy_sig)
         rmse_x = np.sqrt(np.mean((fx_sig - xv) ** 2))
         rmse_y = np.sqrt(np.mean((fy_sig - yv) ** 2))
-        jitter_x = np.std(np.diff(fx_sig, 2))
-        jitter_y = np.std(np.diff(fy_sig, 2))
+        jitter_x, jitter_y = np.std(np.diff(fx_sig, 2)), np.std(np.diff(fy_sig, 2))
         print(
             f"[{name:6s}] order={order} fc={fc:.2f}Hz | "
             f"RMSE(x,y)=({rmse_x:.2f}, {rmse_y:.2f}) px | "
             f"smoothness std(d2)=({jitter_x:.2f}, {jitter_y:.2f})"
         )
         artists_by_name[name] = _plot_triplet(
-            fig,
-            axes[row_idx],
-            tv,
-            fx_sig,
-            fy_sig,
-            fs,
-            kp_idx,
-            prefix=name,
-            raw=(xv, yv),
-            fcut=fc,
+            fig, axes[row_idx], tv, fx_sig, fy_sig, fs, kp_idx,
+            prefix=name, raw=(xv, yv), fcut=fc,
         )
 
-    def _title(curr_fc: float) -> str:
+    def _title(curr_fc: float, curr_ord: int) -> str:
         return (
             f"Filtri low-pass - KP {kp_idx} "
-            f"(order={order}, fc={curr_fc:.2f} Hz, ripple={ripple} dB, att={att} dB) "
-            f"[←/→: ±{step_hz:g} Hz | Shift+←/→: ±{4 * step_hz:g} Hz]"
+            f"(order={curr_ord}, fc={curr_fc:.2f} Hz, ripple={ripple} dB, att={att} dB) "
+            f"[←/→: ±{step_hz:g} Hz | Shift+←/→: ±{4 * step_hz:g} Hz | ↑/↓: order ±1]"
         )
 
-    state = {"fc": fc}
+    state = {"fc": fc, "order": order}
 
-    def update_fcut(new_fc: float) -> None:
-        clamped = round(float(np.clip(new_fc, min_fc, max_fc)), 4)
-        if np.isclose(clamped, state["fc"]):
+    def update_filters(new_fc: float, new_ord: int) -> None:
+        clamped_fc = round(float(np.clip(new_fc, min_fc, max_fc)), 4)
+        clamped_ord = int(np.clip(new_ord, min_ord, max_ord))
+        if np.isclose(clamped_fc, state["fc"]) and clamped_ord == state["order"]:
             return
-        state["fc"] = clamped
+        state["fc"], state["order"] = clamped_fc, clamped_ord
         new_factories = build_filters(
-            fs, order=order, fcut=clamped, ripple=ripple, att=att
+            fs, order=clamped_ord, fcut=clamped_fc, ripple=ripple, att=att
         )
-        print(f"--- fc = {clamped:.2f} Hz ---")
+        print(f"--- order = {clamped_ord} | fc = {clamped_fc:.2f} Hz ---")
         for name, make_flt in new_factories.items():
             fx_sig = apply_filter(make_flt(), xv)
             fy_sig = apply_filter(make_flt(), yv)
             results[name] = (fx_sig, fy_sig)
             rmse_x = np.sqrt(np.mean((fx_sig - xv) ** 2))
             rmse_y = np.sqrt(np.mean((fy_sig - yv) ** 2))
-            jitter_x = np.std(np.diff(fx_sig, 2))
-            jitter_y = np.std(np.diff(fy_sig, 2))
+            jitter_x, jitter_y = np.std(np.diff(fx_sig, 2)), np.std(np.diff(fy_sig, 2))
             print(
-                f"[{name:6s}] order={order} fc={clamped:.2f}Hz | "
+                f"[{name:6s}] order={clamped_ord} fc={clamped_fc:.2f}Hz | "
                 f"RMSE(x,y)=({rmse_x:.2f}, {rmse_y:.2f}) px | "
                 f"smoothness std(d2)=({jitter_x:.2f}, {jitter_y:.2f})"
             )
-            _update_triplet(artists_by_name[name], tv, fx_sig, fy_sig, clamped)
-        fig.suptitle(_title(clamped))
+            _update_triplet(artists_by_name[name], tv, fx_sig, fy_sig, clamped_fc)
+        fig.suptitle(_title(clamped_fc, clamped_ord))
         fig.canvas.draw_idle()
 
     def on_key(event) -> None:
         if event.key == "right":
-            update_fcut(state["fc"] + step_hz)
+            update_filters(state["fc"] + step_hz, state["order"])
         elif event.key == "left":
-            update_fcut(state["fc"] - step_hz)
+            update_filters(state["fc"] - step_hz, state["order"])
         elif event.key == "shift+right":
-            update_fcut(state["fc"] + 4 * step_hz)
+            update_filters(state["fc"] + 4 * step_hz, state["order"])
         elif event.key == "shift+left":
-            update_fcut(state["fc"] - 4 * step_hz)
+            update_filters(state["fc"] - 4 * step_hz, state["order"])
+        elif event.key == "up":
+            update_filters(state["fc"], state["order"] + 1)
+        elif event.key == "down":
+            update_filters(state["fc"], state["order"] - 1)
 
     fig.canvas.mpl_connect("key_press_event", on_key)
-    fig.suptitle(_title(fc))
+    fig.suptitle(_title(fc, order))
     plt.tight_layout()
     if show:
         plt.show()
     return fig, results
-
 
 if __name__ == "__main__":
     run = sys.argv[1] if len(sys.argv) > 1 else "recording/run_0001"

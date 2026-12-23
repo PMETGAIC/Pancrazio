@@ -21,7 +21,7 @@ FILTERS = {
         c["order"], c["typ"], c["ripple"], c["fcuts"], c["fsamp"]
     ),
     "cheb2": lambda c: Chebysev2Filter(
-        c["order"], c["typ"], c["ripple"], c["fcuts"], c["fsamp"]
+        c["order"], c["typ"], c["att"], c["fcuts"], c["fsamp"]
     ),
     "butter": lambda c: ButterworthFilter(c["order"], c["typ"], c["fcuts"], c["fsamp"]),
 }
@@ -53,6 +53,7 @@ class HPE_model:
             "order": 2,
             "typ": "lowpass",
             "ripple": 0.5,
+            "att": 40,
             "fcuts": 6.0,
             "fsamp": 15.0,
         }
