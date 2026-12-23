@@ -3,3 +3,5 @@ rtmlib
 pyserial
 scipy
 rerun-sdk
+mujoco 
+osqp

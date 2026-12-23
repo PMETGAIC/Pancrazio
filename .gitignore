@@ -2,7 +2,5 @@
 recording/*
 .python-version
 __pycache__
-src/external/openarmx_mujoco
-src/external/openarmx_description
-src/external/openarmx_ros2/
+src/external/
 *.egg-info*

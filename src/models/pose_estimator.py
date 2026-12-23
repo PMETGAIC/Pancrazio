@@ -56,6 +56,7 @@ _COCO133_GROUPS: tuple[tuple[int, slice], ...] = (
     (10, slice(112, 133)),  # right hand -> right_wrist
 )
 
+_HANDS = {"left": slice(91, 112), "right": slice(112, 133)}
 
 class HPE_model:
     def __init__(
@@ -118,6 +119,17 @@ class HPE_model:
             for d in range(n_dims):
                 kpts[0, k, d] = self._filters[k][d].evaluate(kpts[0, k, d])
         return kpts
+
+    @staticmethod
+    def _hand_pose(kpts: np.ndarray, arm: str, scale: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
+        h = kpts[_HANDS[arm]]
+        center = h[[0, 5, 9, 17]].mean(axis=0) * scale
+        x = h[9] - h[0]
+        x /= np.linalg.norm(x) + 1e-8
+        v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
+        z = np.cross(x, v)
+        z /= np.linalg.norm(z) + 1e-8
+        return center, np.column_stack([x, np.cross(z, x), z])
 
     def _plot_skeleton(
         self, keypoints: np.ndarray, scores: np.ndarray, thr: float = 0.3

@@ -1,17 +1,21 @@
 import argparse
 from pathlib import Path
+import numpy as np
 
 import cv2
 
 from acquisition import cam
 from acquisition.recorder import Recorder
 from models.pose_estimator import HPE_model
+from models.pose_mujoco import OpenArmSim
+from contextlib import nullcontext
+import time 
+import mujoco
 
 DEFAULT_REC_DIR = Path(__file__).resolve().parent.parent / "recording/"
 
 
 def main(args) -> None:
-    # ciclo della camera RGB
     if not args.RGB:
         return
 
@@ -19,7 +23,6 @@ def main(args) -> None:
     if cap is None:
         return
 
-    # definizione del modello
     hpe = HPE_model(
         args.HPE_mode,
         device=args.device,
@@ -41,15 +44,33 @@ def main(args) -> None:
         metadata=vars(args),
     )
 
+    sim = OpenArmSim(target_type=args.target_type) if args.System == "mujoco" else None
+    viewer_ctx = (
+        mujoco.viewer.launch_passive(sim.m, sim.d) if sim is not None else nullcontext()
+    )
+
     rec.start()
-    while True:
-        cam.step(cap, hpe, rec)
+    try:
+        with viewer_ctx as v:
+            t_prev, acc = time.perf_counter(), 0.0
+            while v is None or v.is_running():
+                kpts, scores = cam.step(cap, hpe, rec)
+                if sim is not None:
+                    q_l, q_r = None, None
+                    if kpts is not None and len(kpts) > 0:
+                        (c_l, R_l), (c_r, R_r) = (hpe._hand_pose(kpts[0], s) for s in ("left", "right"))
+                        print(f"L: {c_l.round(3)} | R: {c_r.round(3)}"); q_l, q_r = sim.ik("left", c_l, R_l), sim.ik("right", c_r, R_r)
+                        print(f"L_Robot: [{sim.ee_l_pos}] | R_Robot: {sim.ee_r_pos}")
+                    sim.step(q_l, q_r)
+                    v.sync()    
 
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-
-    cap.release()
-    cv2.destroyAllWindows()
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+    finally:
+        if hasattr(rec, "stop"):
+            rec.stop()
+        cap.release()
+        cv2.destroyAllWindows()
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -82,7 +103,7 @@ def parse_arguments() -> argparse.Namespace:
         help="show the skeleton online",
     )
     parser.add_argument("--filter_enabled", default=True, help="enable the filter")
-    parser.add_argument("--skeleton_plot", default=True, help="enable skeleton filter")
+    parser.add_argument("--skeleton_plot", default=False, help="enable skeleton filter")
     # parametri del recorder
     parser.add_argument("--rec", action="store_true", help="enable recording")
     parser.add_argument(
@@ -103,6 +124,9 @@ def parse_arguments() -> argparse.Namespace:
         "--rec_buf", type=int, default=150, help="csv flush buffer size"
     )
     parser.add_argument("--rec_ch", nargs="+", default=None, help="csv channel names")
+    # parametri del target
+    parser.add_argument("--System", type=str, default="mujoco", choices={"mujoco", "ros2", "none"})
+    parser.add_argument("--target_type", type=str, default="ee", choices= {"ee","pose"} ,help="choice between ee and pose emulation")
 
     arg = parser.parse_args()
     if arg.RGB == arg.depth:
