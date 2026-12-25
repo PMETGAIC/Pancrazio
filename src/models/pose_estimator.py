@@ -158,6 +158,7 @@ class HPE_model:
         scale: float = 0.01,
         scores: np.ndarray | None = None,
         thr: float = 0.3,
+        planar: bool = True,
     ) -> tuple[np.ndarray | None, np.ndarray | None]:
         sl = _HANDS[arm]
         if scores is not None:
@@ -170,10 +171,22 @@ class HPE_model:
             return None, None
         center = palm.mean(axis=0) * scale
         x = h[9] - h[0]
-        x /= np.linalg.norm(x) + 1e-8
-        v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
-        z = np.cross(x, v)
-        z /= np.linalg.norm(z) + 1e-8
+        if planar or np.ptp(palm[:, 2]) < 1e-6:
+            x = np.array([x[0], x[1], 0.0], dtype=float)
+            norm_x = np.linalg.norm(x)
+            if norm_x < 1e-6:
+                return center, np.eye(3)
+            x /= norm_x
+            z = np.array([0.0, 0.0, -1.0], dtype=float)
+        else:
+            norm_x = np.linalg.norm(x)
+            if norm_x < 1e-6:
+                return center, np.eye(3)
+            x = x / norm_x
+            v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
+            z = np.cross(x, v)
+            norm_z = np.linalg.norm(z)
+            z = np.array([0.0, 0.0, -1.0], dtype=float) if norm_z < 1e-6 else z / norm_z
         return center, np.column_stack([x, np.cross(z, x), z])
 
     def _plot_skeleton(

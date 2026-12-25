@@ -11,6 +11,7 @@ from models.pose_mujoco import OpenArmSim
 from contextlib import nullcontext
 import time 
 import mujoco
+from mujoco import viewer
 
 DEFAULT_REC_DIR = Path(__file__).resolve().parent.parent / "recording/"
 
@@ -44,7 +45,7 @@ def main(args) -> None:
         metadata=vars(args),
     )
 
-    sim = OpenArmSim(target_type=args.target_type) if args.System == "mujoco" else None
+    sim = OpenArmSim() if args.System == "mujoco" else None
     viewer_ctx = (
         mujoco.viewer.launch_passive(
             sim.m, sim.d, show_left_ui=False, show_right_ui=False
