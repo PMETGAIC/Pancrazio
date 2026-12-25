@@ -19,7 +19,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           pip install -r requirements.txt
-          pip install -e ./external/arslabrobotics
+          pip install -e ./src/external/arslabrobotics
       - name: Run unit tests
         env:
           PYTHONPATH: src

@@ -252,8 +252,16 @@ def compare_filters(
             f"smoothness std(d2)=({jitter_x:.2f}, {jitter_y:.2f})"
         )
         artists_by_name[name] = _plot_triplet(
-            fig, axes[row_idx], tv, fx_sig, fy_sig, fs, kp_idx,
-            prefix=name, raw=(xv, yv), fcut=fc,
+            fig,
+            axes[row_idx],
+            tv,
+            fx_sig,
+            fy_sig,
+            fs,
+            kp_idx,
+            prefix=name,
+            raw=(xv, yv),
+            fcut=fc,
         )
 
     def _title(curr_fc: float, curr_ord: int) -> str:
@@ -311,6 +319,7 @@ def compare_filters(
     if show:
         plt.show()
     return fig, results
+
 
 if __name__ == "__main__":
     run = sys.argv[1] if len(sys.argv) > 1 else "recording/run_0001"

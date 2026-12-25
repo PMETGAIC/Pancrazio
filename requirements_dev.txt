@@ -6,3 +6,7 @@ opencv-python
 rtmlib 
 scipy 
 pyserial 
+rerun-sdk
+mujoco 
+osqp
+numpy

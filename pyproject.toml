@@ -10,3 +10,7 @@ requires-python = ">=3.10"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["acquisition*", "models*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["src/tests"]

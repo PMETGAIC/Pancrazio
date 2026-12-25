@@ -2,5 +2,5 @@
 recording/*
 .python-version
 __pycache__
-external/
+src/external/
 *.egg-info*
