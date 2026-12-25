@@ -4,7 +4,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-_XML_DIR = Path(r"src\external\openarmx_mujoco").resolve()
+_XML_DIR = Path(__file__).resolve().parents[1] / "external" / "openarmx_mujoco"
 _OLD_ROOT = "/home/openarmx/VLA_new/src/openarmx_mujoco"
 R_C2R = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
 _M_X = np.diag([-1.0, 1.0, 1.0])

@@ -4,7 +4,6 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import cv2
-import mujoco.viewer
 import numpy as np
 
 from acquisition import cam
@@ -70,13 +69,14 @@ def main(args) -> None:
     )
 
     sim = OpenArmSim() if args.System == "mujoco" else None
-    viewer_ctx = (
-        mujoco.viewer.launch_passive(
+    if sim is not None:
+        import mujoco.viewer
+
+        viewer_ctx = mujoco.viewer.launch_passive(
             sim.m, sim.d, show_left_ui=False, show_right_ui=False
         )
-        if sim is not None
-        else nullcontext()
-    )
+    else:
+        viewer_ctx = nullcontext()
 
     rec.start()
     try:
