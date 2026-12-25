@@ -27,7 +27,11 @@ def _resolve_csv(path: str | Path) -> Path:
 
 
 def load_hand_trajectory(
-    run_path: str | Path, filter_type: str = "cheb2", filter_enabled: bool = True
+    run_path: str | Path,
+    filter_type: str = "cheb2",
+    filter_enabled: bool = True,
+    target_type: str = "ee",
+    mirror: bool = False,
 ) -> tuple[list[dict], dict[str, int]]:
     csv_path = _resolve_csv(run_path)
     with csv_path.open("r", newline="") as f:
@@ -67,9 +71,15 @@ def load_hand_trajectory(
         else:
             continue
 
-        hands: dict[str, tuple[np.ndarray | None, np.ndarray | None]] = {}
+        arms_data: dict[str, tuple] = {}
         for arm in ("left", "right"):
-            c, R = hpe._hand_pose(kpts3d[0], arm, scores=scores[0])
+            src = ("right" if arm == "left" else "left") if mirror else arm
+            if target_type == "pose":
+                u_u, u_f, R = hpe._arm_pose(kpts3d[0], src, scores=scores[0])
+                arms_data[arm] = (u_u, u_f, R)
+            else:
+                c, R = hpe._hand_pose(kpts3d[0], src, scores=scores[0])
+                arms_data[arm] = (c, R)
             if R is not None and prev_R[arm] is not None:
                 tr = float(np.trace(R @ prev_R[arm].T))
                 ang = np.rad2deg(np.arccos(np.clip((tr - 1.0) * 0.5, -1.0, 1.0)))
@@ -77,39 +87,51 @@ def load_hand_trajectory(
                     flips[arm] += 1
             if R is not None:
                 prev_R[arm] = R
-            hands[arm] = (c, R)
 
-        frames.append({"dt": dt, "left": hands["left"], "right": hands["right"]})
+        frames.append(
+            {"dt": dt, "left": arms_data["left"], "right": arms_data["right"]}
+        )
 
     return frames, flips
 
 
-def evaluate(frames: list[dict], **sim_kwargs) -> dict:
+def _solve_frame(sim: OpenArmSim, fr: dict, target_type: str, mirror: bool):
+    cmds: dict[str, np.ndarray | None] = {"left": None, "right": None}
+    for arm in ("left", "right"):
+        if target_type == "pose":
+            u_u, u_f, R = fr[arm]
+            if u_u is not None:
+                cmds[arm] = sim.ik_pose(arm, u_u, u_f, rot=R, mirror=mirror)
+        else:
+            c, R = fr[arm]
+            if c is not None:
+                cmds[arm] = sim.ik(arm, c, R, mirror=mirror)
+    return cmds["left"], cmds["right"]
+
+
+def evaluate(
+    frames: list[dict], target_type: str = "ee", mirror: bool = False, **sim_kwargs
+) -> dict:
     sim = OpenArmSim(**sim_kwargs)
     pos_errs, rot_errs, dq_max_list = [], [], []
     prev_q: dict[str, np.ndarray | None] = {"left": None, "right": None}
 
     for fr in frames:
-        ql = qr = None
+        ql, qr = _solve_frame(sim, fr, target_type, mirror)
         targets: dict[str, tuple[np.ndarray, np.ndarray | None]] = {}
-        for arm in ("left", "right"):
-            c, R = fr[arm]
-            if c is None:
+        for arm, q in (("left", ql), ("right", qr)):
+            if q is None:
                 continue
-            q = sim.ik(arm, c, R)
             if prev_q[arm] is not None:
                 dq_max_list.append(float(np.max(np.abs(q - prev_q[arm]))))
             prev_q[arm] = q
-            if arm == "left":
-                ql = q
-            else:
-                qr = q
             targets[arm] = sim.targets[arm]
 
         sim.step(ql, qr, dt=fr["dt"])
         for arm, (p_t, R_t) in targets.items():
             ee_id = sim.arms[arm]["ee_id"]
-            pos_errs.append(float(np.linalg.norm(p_t - sim.ee_pos(arm))))
+            cur_p = sim.d.xpos[ee_id] if target_type == "pose" else sim.ee_pos(arm)
+            pos_errs.append(float(np.linalg.norm(p_t - cur_p)))
             if R_t is not None:
                 cur_R = sim.d.xmat[ee_id].reshape(3, 3)
                 rot_errs.append(float(np.linalg.norm(rot_err(R_t, cur_R))))
@@ -132,7 +154,12 @@ def evaluate(frames: list[dict], **sim_kwargs) -> dict:
     }
 
 
-def sweep(frames: list[dict], top_k: int = 8) -> list[tuple[dict, dict]]:
+def sweep(
+    frames: list[dict],
+    top_k: int = 8,
+    target_type: str = "ee",
+    mirror: bool = False,
+) -> list[tuple[dict, dict]]:
     grid = {
         "w_rot": [0.5, 1.0, 2.0],
         "lam": [0.05, 0.1],
@@ -143,7 +170,7 @@ def sweep(frames: list[dict], top_k: int = 8) -> list[tuple[dict, dict]]:
     results = []
     for combo in itertools.product(*grid.values()):
         cfg = dict(zip(keys, combo))
-        metrics = evaluate(frames, **cfg)
+        metrics = evaluate(frames, target_type=target_type, mirror=mirror, **cfg)
         results.append((cfg, metrics))
     results.sort(key=lambda item: item[1]["score"])
     print(
@@ -159,7 +186,9 @@ def sweep(frames: list[dict], top_k: int = 8) -> list[tuple[dict, dict]]:
     return results
 
 
-def replay(frames: list[dict], **sim_kwargs) -> None:
+def replay(
+    frames: list[dict], target_type: str = "ee", mirror: bool = False, **sim_kwargs
+) -> None:
     sim = OpenArmSim(**sim_kwargs)
     with mujoco.viewer.launch_passive(
         sim.m, sim.d, show_left_ui=False, show_right_ui=False
@@ -168,10 +197,7 @@ def replay(frames: list[dict], **sim_kwargs) -> None:
             if not v.is_running():
                 break
             t0 = time.perf_counter()
-            c_l, R_l = fr["left"]
-            c_r, R_r = fr["right"]
-            ql = sim.ik("left", c_l, R_l) if c_l is not None else None
-            qr = sim.ik("right", c_r, R_r) if c_r is not None else None
+            ql, qr = _solve_frame(sim, fr, target_type, mirror)
             sim.step(ql, qr, dt=fr["dt"])
             v.sync(state_only=True)
             sleep_s = fr["dt"] - (time.perf_counter() - t0)
@@ -184,9 +210,15 @@ def main() -> None:
         description="Valutazione, tuning automatico e replay offline dell'IK su registrazioni."
     )
     parser.add_argument("run", nargs="?", default="recording/run_0001")
-    parser.add_argument("--eval", action="store_true", help="Valuta i parametri correnti")
+    parser.add_argument(
+        "--eval", action="store_true", help="Valuta i parametri correnti"
+    )
     parser.add_argument("--sweep", action="store_true", help="Grid search automatico")
-    parser.add_argument("--replay", action="store_true", help="Replay nel viewer MuJoCo")
+    parser.add_argument(
+        "--replay", action="store_true", help="Replay nel viewer MuJoCo"
+    )
+    parser.add_argument("--target_type", choices=["ee", "pose"], default="ee")
+    parser.add_argument("--mirror", action="store_true")
     parser.add_argument("--w_rot", type=float, default=None)
     parser.add_argument("--lam", type=float, default=None)
     parser.add_argument("--k_post", type=float, default=None)
@@ -194,7 +226,9 @@ def main() -> None:
     parser.add_argument("--scale", type=float, default=None)
     args = parser.parse_args()
 
-    frames, flips = load_hand_trajectory(args.run)
+    frames, flips = load_hand_trajectory(
+        args.run, target_type=args.target_type, mirror=args.mirror
+    )
     print(f"Caricati {len(frames)} frame da {args.run} | R flips >90deg: {flips}")
 
     overrides = {
@@ -210,11 +244,13 @@ def main() -> None:
     }
 
     if args.sweep:
-        sweep(frames)
+        sweep(frames, target_type=args.target_type, mirror=args.mirror)
     elif args.replay:
-        replay(frames, **overrides)
+        replay(frames, target_type=args.target_type, mirror=args.mirror, **overrides)
     else:
-        m = evaluate(frames, **overrides)
+        m = evaluate(
+            frames, target_type=args.target_type, mirror=args.mirror, **overrides
+        )
         print(
             f"pos_mean={m['pos_mean']:.4f}m pos_max={m['pos_max']:.4f}m | "
             f"rot_mean={m['rot_mean']:.4f}rad rot_max={m['rot_max']:.4f}rad | "

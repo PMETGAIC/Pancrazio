@@ -4,7 +4,7 @@ import mujoco
 import numpy as np
 
 from models.pose_estimator import HPE_model
-from models.pose_mujoco import OpenArmSim, rot_err
+from models.pose_mujoco import OpenArmSim
 
 
 def _make_hand_kpts(cx=320.0, cy=240.0, cz=0.0, dx=0.0, dy=0.0, dz=0.0):
@@ -68,7 +68,9 @@ class TestOpenArmSim(unittest.TestCase):
         for arm in ("left", "right"):
             target, _ = sim.targets[arm]
             err = float(np.linalg.norm(target - sim.ee_pos(arm)))
-            self.assertLess(err, 0.02, f"{arm} arm failed to reach target: err={err:.4f}m")
+            self.assertLess(
+                err, 0.02, f"{arm} arm failed to reach target: err={err:.4f}m"
+            )
 
     def test_hand_pose_guards_low_scores(self):
         kpts = _make_hand_kpts()
@@ -105,7 +107,9 @@ class TestOpenArmSim(unittest.TestCase):
             q_l = sim.ik("left", c_l, R_l)
             sim.step(q_l, None, dt=1.0 / 30.0)
         y_horiz = sim.d.xmat[sim.arms["left"]["ee_id"]].reshape(3, 3)[:, 1]
-        self.assertLess(abs(float(y_horiz[2])), 0.1, f"expected horizontal jaws, got Y={y_horiz}")
+        self.assertLess(
+            abs(float(y_horiz[2])), 0.1, f"expected horizontal jaws, got Y={y_horiz}"
+        )
 
         # 2. Perpendicular hand (h5 and h17 vertical) -> perpendicular gripper jaws (|Y_ee[2]| > 0.9)
         kpts_vert = _make_hand_kpts()
@@ -117,7 +121,9 @@ class TestOpenArmSim(unittest.TestCase):
             q_l = sim.ik("left", c_v, R_v)
             sim.step(q_l, None, dt=1.0 / 30.0)
         y_vert = sim.d.xmat[sim.arms["left"]["ee_id"]].reshape(3, 3)[:, 1]
-        self.assertGreater(abs(float(y_vert[2])), 0.9, f"expected vertical jaws, got Y={y_vert}")
+        self.assertGreater(
+            abs(float(y_vert[2])), 0.9, f"expected vertical jaws, got Y={y_vert}"
+        )
 
         # 3. rot=None works cleanly for position-only IK
         q_pos_only = sim.ik("left", c_l, rot=None)
@@ -129,7 +135,9 @@ class TestOpenArmSim(unittest.TestCase):
             ee_id = sim.arms[side]["ee_id"]
             R7 = sim.d.xmat[ee_id].reshape(3, 3)
             local_tcp = R7.T @ (sim.ee_pos(side) - sim.d.xpos[ee_id])
-            np.testing.assert_allclose(local_tcp, [0.0, 0.0, sim.cfg["tcp_z"]], atol=1e-6)
+            np.testing.assert_allclose(
+                local_tcp, [0.0, 0.0, sim.cfg["tcp_z"]], atol=1e-6
+            )
             lf = sim.d.xpos[sim.m.body(f"openarmx_{side}_left_finger").id]
             rf = sim.d.xpos[sim.m.body(f"openarmx_{side}_right_finger").id]
             # Equidistant from both fingers
@@ -138,6 +146,72 @@ class TestOpenArmSim(unittest.TestCase):
                 float(np.linalg.norm(sim.ee_pos(side) - rf)),
                 places=5,
             )
+
+
+class TestOpenArmSimPose(unittest.TestCase):
+    @staticmethod
+    def _run_pose(sim: OpenArmSim, left_args, right_args, steps: int = 35):
+        for _ in range(steps):
+            ql = sim.ik_pose("left", *left_args) if left_args is not None else None
+            qr = sim.ik_pose("right", *right_args) if right_args is not None else None
+            sim.step(ql, qr, dt=1.0 / 30.0)
+
+    def test_arms_hanging_and_t_pose_tracking(self):
+        sim = OpenArmSim(pose_alpha=1.0)
+        down = np.array([0.0, 1.0, 0.0])  # cam +Y -> robot -Z
+        self._run_pose(sim, (down, down), (down, down))
+        for side in ("left", "right"):
+            el_err = float(
+                np.linalg.norm(
+                    sim.elbow_targets[side] - sim.d.xpos[sim.arms[side]["elbow_id"]]
+                )
+            )
+            wr_err = float(
+                np.linalg.norm(
+                    sim.targets[side][0] - sim.d.xpos[sim.arms[side]["ee_id"]]
+                )
+            )
+            self.assertLess(el_err, 0.04)
+            self.assertLess(wr_err, 0.04)
+
+        # T-pose: left out (+X), right out (-X)
+        out_l, out_r = np.array([1.0, 0.0, 0.0]), np.array([-1.0, 0.0, 0.0])
+        self._run_pose(sim, (out_l, out_l), (out_r, out_r), steps=45)
+        self.assertGreater(
+            sim.d.xpos[sim.arms["left"]["ee_id"]][0],
+            sim.arms["left"]["sh0"][0] + 0.35,
+        )
+        self.assertLess(
+            sim.d.xpos[sim.arms["right"]["ee_id"]][0],
+            sim.arms["right"]["sh0"][0] - 0.35,
+        )
+
+    def test_bent_elbow_forward_and_optional_hand_rotation(self):
+        sim = OpenArmSim(pose_alpha=1.0)
+        down, fwd = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, -1.0])
+        _, R_hand = HPE_model._hand_pose(_make_hand_kpts(), "left")
+        self._run_pose(sim, (down, fwd, R_hand), (down, fwd, None), steps=35)
+        for side in ("left", "right"):
+            q_elbow = float(sim.d.qpos[sim.arms[side]["qpos"][3]])
+            self.assertGreater(q_elbow, 0.8)
+            wr_err = float(
+                np.linalg.norm(
+                    sim.targets[side][0] - sim.d.xpos[sim.arms[side]["ee_id"]]
+                )
+            )
+            self.assertLess(wr_err, 0.04)
+
+    def test_mirror_reflects_x_and_preserves_proper_rotation(self):
+        sim = OpenArmSim(pose_alpha=1.0)
+        _, R_hand = HPE_model._hand_pose(_make_hand_kpts(), "right")
+        u_out_right = np.array([-1.0, 0.0, 0.0])  # cam -X -> mirrored +X (robot left)
+        p_el, p_wr, R_rob = sim.remap_arm(
+            "left", u_out_right, u_out_right, rot=R_hand, mirror=True
+        )
+        self.assertGreater(p_el[0], sim.arms["left"]["sh0"][0] + 0.15)
+        self.assertGreater(p_wr[0], p_el[0] + 0.15)
+        self.assertAlmostEqual(float(np.linalg.det(R_rob)), 1.0, places=6)
+        np.testing.assert_allclose(R_rob.T @ R_rob, np.eye(3), atol=1e-6)
 
 
 if __name__ == "__main__":

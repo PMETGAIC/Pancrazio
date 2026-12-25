@@ -16,6 +16,8 @@ class TestParseArguments(unittest.TestCase):
         self.assertFalse(args.show_fps)
         self.assertEqual(args.cam_h, 640)
         self.assertEqual(args.cam_w, 480)
+        self.assertEqual(args.target_type, "ee")
+        self.assertFalse(args.mirror)
 
     def test_custom_camera_parameters(self):
         argv = [
@@ -27,6 +29,9 @@ class TestParseArguments(unittest.TestCase):
             "720",
             "--cam_w",
             "1280",
+            "--target_type",
+            "pose",
+            "--mirror",
         ]
         with patch("sys.argv", argv):
             args = main.parse_arguments()
@@ -37,6 +42,8 @@ class TestParseArguments(unittest.TestCase):
         self.assertTrue(args.show_fps)
         self.assertEqual(args.cam_h, 720)
         self.assertEqual(args.cam_w, 1280)
+        self.assertEqual(args.target_type, "pose")
+        self.assertTrue(args.mirror)
 
     def test_both_rgb_and_depth_enabled_falls_back_to_rgb(self):
         with patch("sys.argv", ["main.py", "--RGB", "1", "--depth", "1"]):
@@ -73,8 +80,9 @@ class TestMain(unittest.TestCase):
             "HPE_mode": "whole_light",
             "device": "cuda",
             "show_skel": True,
-            "filter_type": "cheb1",
+            "filter_type": "cheb2",
             "filter_enabled": True,
+            "skeleton_plot": False,
             "rec": False,
             "f_path": "./recording",
             "rec_mode": "csv",
@@ -82,16 +90,19 @@ class TestMain(unittest.TestCase):
             "rec_codec": "mp4v",
             "rec_buf": 150,
             "rec_ch": None,
+            "System": "none",
+            "target_type": "ee",
+            "mirror": False,
         }
         defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey")
-    @patch("main.step")
+    @patch("main.cam.step")
     @patch("main.Recorder")
     @patch("main.HPE_model")
-    @patch("main.open_RGB_camera")
+    @patch("main.cam.open_RGB_camera")
     def test_does_nothing_when_rgb_is_false(
         self,
         mock_open_cam,
@@ -114,10 +125,10 @@ class TestMain(unittest.TestCase):
 
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey")
-    @patch("main.step")
+    @patch("main.cam.step")
     @patch("main.Recorder")
     @patch("main.HPE_model")
-    @patch("main.open_RGB_camera", return_value=None)
+    @patch("main.cam.open_RGB_camera", return_value=None)
     def test_returns_early_when_camera_fails_to_open(
         self,
         mock_open_cam,
@@ -140,10 +151,10 @@ class TestMain(unittest.TestCase):
 
     @patch("main.cv2.destroyAllWindows")
     @patch("main.cv2.waitKey", side_effect=[0, ord("a"), ord("q")])
-    @patch("main.step")
+    @patch("main.cam.step", return_value=(None, None))
     @patch("main.Recorder")
     @patch("main.HPE_model")
-    @patch("main.open_RGB_camera")
+    @patch("main.cam.open_RGB_camera")
     def test_runs_loop_until_q_pressed_and_cleans_up(
         self,
         mock_open_cam,
@@ -167,8 +178,9 @@ class TestMain(unittest.TestCase):
             device="cuda",
             backend="onnxruntime",
             draw=True,
-            filter_type="cheb1",
+            filter_type="cheb2",
             filter_enabled=True,
+            skeleton_plot=False,
         )
         mock_recorder.assert_called_once_with(
             filepath=main.DEFAULT_REC_DIR,
@@ -186,6 +198,20 @@ class TestMain(unittest.TestCase):
         self.assertEqual(mock_wait_key.call_count, 3)
         mock_cap.release.assert_called_once()
         mock_destroy.assert_called_once()
+
+    def test_solve_arms_dispatches_pose_and_mirror(self):
+        hpe, sim = MagicMock(), MagicMock()
+        hpe._arm_pose.return_value = ("u", "f", "R")
+        sim.ik_pose.side_effect = ["ql", "qr"]
+        kpts, scores = ["k0"], ["s0"]
+
+        ql, qr = main._solve_arms(hpe, sim, kpts, scores, "pose", mirror=True)
+
+        self.assertEqual((ql, qr), ("ql", "qr"))
+        hpe._arm_pose.assert_any_call("k0", "right", scores="s0")
+        hpe._arm_pose.assert_any_call("k0", "left", scores="s0")
+        sim.ik_pose.assert_any_call("left", "u", "f", rot="R", mirror=True)
+        sim.ik_pose.assert_any_call("right", "u", "f", rot="R", mirror=True)
 
 
 if __name__ == "__main__":

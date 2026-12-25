@@ -178,6 +178,30 @@ class TestEstimateZ(unittest.TestCase):
             f_reenter[0, 91:112], k3_reenter[0, 91:112], atol=1e-6
         )
 
+    def test_arm_pose_17_and_133_and_guards(self):
+        model = self._make_model()
+        k17 = model._estimate_z(_make_coco_pose(17, scale=300.0))[0]
+        sc17 = np.ones(17, dtype=float)
+        u_u, u_f, R_h = HPE_model._arm_pose(k17, "left", scores=sc17)
+        self.assertAlmostEqual(float(np.linalg.norm(u_u)), 1.0, places=6)
+        self.assertAlmostEqual(float(np.linalg.norm(u_f)), 1.0, places=6)
+        self.assertIsNone(R_h)
+
+        # Low confidence elbow -> rejected
+        sc17[7] = 0.1
+        self.assertEqual(
+            HPE_model._arm_pose(k17, "left", scores=sc17), (None, None, None)
+        )
+
+        # 133 keypoints with valid palm -> returns unit vectors + (3, 3) rotation
+        k133 = model._estimate_z(_make_coco_pose(133, scale=300.0))[0]
+        k133[91 + 5] = [100.0, 200.0, 0.0]
+        k133[91 + 17] = [130.0, 200.0, 0.0]
+        u_u, u_f, R_h = HPE_model._arm_pose(k133, "left", scores=np.ones(133))
+        self.assertIsNotNone(u_u)
+        self.assertIsNotNone(u_f)
+        self.assertEqual(R_h.shape, (3, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -57,6 +57,7 @@ _COCO133_GROUPS: tuple[tuple[int, slice], ...] = (
 )
 
 _HANDS = {"left": slice(91, 112), "right": slice(112, 133)}
+_ARMS = {"left": (5, 7, 9), "right": (6, 8, 10)}
 
 
 class HPE_model:
@@ -190,6 +191,36 @@ class HPE_model:
         norm_z = np.linalg.norm(z)
         z = np.array([0.0, 0.0, -1.0], dtype=float) if norm_z < 1e-6 else z / norm_z
         return center, np.column_stack([x, np.cross(z, x), z])
+
+    @staticmethod
+    def _arm_pose(
+        kpts: np.ndarray,
+        arm: str,
+        scores: np.ndarray | None = None,
+        thr: float = 0.3,
+        include_hand: bool = True,
+        planar: bool = True,
+    ) -> tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]:
+        sh_i, el_i, wr_i = _ARMS[arm]
+        if len(kpts) <= wr_i:
+            return None, None, None
+        if scores is not None and np.any(
+            np.asarray(scores[[sh_i, el_i, wr_i]], dtype=float) < thr
+        ):
+            return None, None, None
+        pts = np.asarray(kpts[[sh_i, el_i, wr_i]], dtype=float)
+        if not np.all(np.isfinite(pts)) or np.any(np.all(pts[:, :2] == 0.0, axis=1)):
+            return None, None, None
+        v_u, v_f = pts[1] - pts[0], pts[2] - pts[1]
+        n_u, n_f = float(np.linalg.norm(v_u)), float(np.linalg.norm(v_f))
+        if n_u < 1e-3 or n_f < 1e-3:
+            return None, None, None
+        R_hand = (
+            HPE_model._hand_pose(kpts, arm, scores=scores, thr=thr, planar=planar)[1]
+            if include_hand and len(kpts) >= 133
+            else None
+        )
+        return v_u / n_u, v_f / n_f, R_hand
 
     def _plot_skeleton(
         self, keypoints: np.ndarray, scores: np.ndarray, thr: float = 0.3

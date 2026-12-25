@@ -58,7 +58,7 @@ def step(
     ret, frame = cap.read()
     if not ret:
         print("Error: Impossibile leggere dalla camera.")
-        return
+        return None, None
 
     t_now = time.perf_counter()
     raw_frame = frame.copy() if rec.enabled and rec.mode in ("video", "both") else None
