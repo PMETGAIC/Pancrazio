@@ -46,23 +46,35 @@ def main(args) -> None:
 
     sim = OpenArmSim(target_type=args.target_type) if args.System == "mujoco" else None
     viewer_ctx = (
-        mujoco.viewer.launch_passive(sim.m, sim.d) if sim is not None else nullcontext()
+        mujoco.viewer.launch_passive(
+            sim.m, sim.d, show_left_ui=False, show_right_ui=False
+        )
+        if sim is not None
+        else nullcontext()
     )
 
     rec.start()
     try:
         with viewer_ctx as v:
-            t_prev, acc = time.perf_counter(), 0.0
+            t_prev = time.perf_counter()
             while v is None or v.is_running():
                 kpts, scores = cam.step(cap, hpe, rec)
+                t_now = time.perf_counter()
+                dt = t_now - t_prev
+                t_prev = t_now
                 if sim is not None:
                     q_l, q_r = None, None
                     if kpts is not None and len(kpts) > 0:
-                        (c_l, R_l), (c_r, R_r) = (hpe._hand_pose(kpts[0], s) for s in ("left", "right"))
-                        print(f"L: {c_l.round(3)} | R: {c_r.round(3)}"); q_l, q_r = sim.ik("left", c_l, R_l), sim.ik("right", c_r, R_r)
-                        print(f"L_Robot: [{sim.ee_l_pos}] | R_Robot: {sim.ee_r_pos}")
-                    sim.step(q_l, q_r)
-                    v.sync()    
+                        sc0 = scores[0] if scores is not None and len(scores) > 0 else None
+                        c_l, R_l = hpe._hand_pose(kpts[0], "left", scores=sc0)
+                        c_r, R_r = hpe._hand_pose(kpts[0], "right", scores=sc0)
+                        if c_l is not None:
+                            q_l = sim.ik("left", c_l, R_l)
+                        if c_r is not None:
+                            q_r = sim.ik("right", c_r, R_r)
+                    
+                    sim.step(q_l, q_r, dt=dt)
+                    v.sync(state_only=True)
 
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break

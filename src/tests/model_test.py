@@ -151,6 +151,33 @@ class TestEstimateZ(unittest.TestCase):
             self.assertEqual(drawn_kpts.shape, (1, 17, 2))
             np.testing.assert_array_equal(sc, scores)
 
+    def test_filter_primed_no_startup_or_reentry_transient(self):
+        pose = _make_coco_pose(133, scale=950.0)
+        scores = np.ones((1, 133), dtype=float)
+        model = self._make_model(
+            filter_type="cheb2", filter_enabled=True, skeleton_plot=False
+        )
+
+        k3 = model._estimate_z(pose, scores)
+        f0 = model._apply_filter(k3, scores)
+        f1 = model._apply_filter(k3, scores)
+        np.testing.assert_allclose(f0[0, 91:112], k3[0, 91:112], atol=1e-6)
+        np.testing.assert_allclose(f1[0, 91:112], k3[0, 91:112], atol=1e-6)
+
+        # Hand disappears then reappears at a new position: must not ramp from 0
+        scores_lost = scores.copy()
+        scores_lost[0, 91:112] = 0.0
+        k3_lost = k3.copy()
+        k3_lost[0, 91:112] = 0.0
+        model._apply_filter(k3_lost, scores_lost)
+
+        k3_reenter = k3.copy()
+        k3_reenter[0, 91:112, 0] += 50.0
+        f_reenter = model._apply_filter(k3_reenter, scores)
+        np.testing.assert_allclose(
+            f_reenter[0, 91:112], k3_reenter[0, 91:112], atol=1e-6
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

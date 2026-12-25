@@ -58,6 +58,7 @@ _COCO133_GROUPS: tuple[tuple[int, slice], ...] = (
 
 _HANDS = {"left": slice(91, 112), "right": slice(112, 133)}
 
+
 class HPE_model:
     def __init__(
         self,
@@ -93,6 +94,7 @@ class HPE_model:
             "fsamp": 15.0,
         }
         self._filters = None
+        self._filter_initialized: np.ndarray | None = None
         self.filter_enabled = filter_enabled
         self.skeleton_plot = skeleton_plot
         self.focal_length = float(focal_length)
@@ -100,7 +102,19 @@ class HPE_model:
         self._bone_lengths = dict(bone_lengths) if bone_lengths else {}
         self._last_scale: float | None = None
 
-    def _apply_filter(self, keypoints: np.ndarray) -> np.ndarray:
+    @staticmethod
+    def _prime_filter(flt, value: float) -> None:
+        arx = getattr(flt, "filter", None)
+        if arx is not None and hasattr(arx, "y_memory") and hasattr(arx, "u_memory"):
+            arx.y_memory = [float(value)] * arx.output_lag
+            arx.u_memory = [float(value)] * arx.input_lag
+
+    def _apply_filter(
+        self,
+        keypoints: np.ndarray,
+        scores: np.ndarray | None = None,
+        thr: float = 0.3,
+    ) -> np.ndarray:
         kpts = np.array(keypoints, dtype=float, copy=True)
         if kpts.size == 0:
             return kpts
@@ -115,15 +129,46 @@ class HPE_model:
                 [self._filter_fn(self._filter_cfg) for _ in range(n_dims)]
                 for _ in range(n_kpts)
             ]
+            self._filter_initialized = np.zeros(n_kpts, dtype=bool)
+        sc0 = (
+            np.asarray(scores[0], dtype=float)
+            if scores is not None and len(scores) > 0
+            else None
+        )
         for k in range(n_kpts):
+            pt = kpts[0, k]
+            valid = bool(np.all(np.isfinite(pt)) and np.any(pt[:2] != 0.0))
+            if sc0 is not None and k < len(sc0):
+                valid = valid and bool(sc0[k] >= thr)
+            if not valid:
+                self._filter_initialized[k] = False
+                continue
+            if not self._filter_initialized[k]:
+                for d in range(n_dims):
+                    self._prime_filter(self._filters[k][d], pt[d])
+                self._filter_initialized[k] = True
             for d in range(n_dims):
                 kpts[0, k, d] = self._filters[k][d].evaluate(kpts[0, k, d])
         return kpts
 
     @staticmethod
-    def _hand_pose(kpts: np.ndarray, arm: str, scale: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
-        h = kpts[_HANDS[arm]]
-        center = h[[0, 5, 9, 17]].mean(axis=0) * scale
+    def _hand_pose(
+        kpts: np.ndarray,
+        arm: str,
+        scale: float = 0.01,
+        scores: np.ndarray | None = None,
+        thr: float = 0.3,
+    ) -> tuple[np.ndarray | None, np.ndarray | None]:
+        sl = _HANDS[arm]
+        if scores is not None:
+            hs = np.asarray(scores[sl], dtype=float)
+            if np.any(hs[[0, 5, 9, 17]] < thr):
+                return None, None
+        h = kpts[sl]
+        palm = h[[0, 5, 9, 17]]
+        if not np.all(np.isfinite(palm)) or np.all(palm == 0.0):
+            return None, None
+        center = palm.mean(axis=0) * scale
         x = h[9] - h[0]
         x /= np.linalg.norm(x) + 1e-8
         v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
@@ -237,12 +282,124 @@ class HPE_model:
 
         return out
 
+    def _estimate_z_torso_relative(
+        self,
+        keypoints: np.ndarray,
+        scores: np.ndarray | None = None,
+        thr: float = 0.3,
+    ) -> np.ndarray:
+        """Estimate depth Z relative to the torso (z_torso = 0) via hand/torso scale ratio."""
+        kpts = np.asarray(keypoints, dtype=float)
+        if kpts.size == 0:
+            if kpts.ndim >= 1 and kpts.shape[-1] == 2:
+                return np.empty((*kpts.shape[:-1], 3), dtype=float)
+            return kpts
+        if kpts.ndim != 3 or kpts.shape[2] != 2:
+            return kpts
+
+        # Rigid palm segments (indices relative to each 21-kpt hand slice, length in meters)
+        palm_bones = (
+            (0, 9, 0.095),  # wrist -> middle MCP
+            (0, 5, 0.095),  # wrist -> index MCP
+            (0, 13, 0.090),  # wrist -> ring MCP
+            (0, 17, 0.085),  # wrist -> pinky MCP
+            (5, 17, 0.080),  # index MCP -> pinky MCP (palm width)
+        )
+        hand_chains = (
+            (7, 9, _HANDS["left"]),
+            (8, 10, _HANDS["right"]),
+        )
+
+        n_persons, n_kpts, _ = kpts.shape
+        out = np.zeros((n_persons, n_kpts, 3), dtype=float)
+        out[..., :2] = kpts
+        sc_arr = np.asarray(scores, dtype=float) if scores is not None else None
+
+        for p in range(n_persons):
+            pts = kpts[p]
+            valid = np.all(np.isfinite(pts), axis=1) & np.any(pts != 0.0, axis=1)
+            if sc_arr is not None and p < len(sc_arr):
+                valid &= sc_arr[p] >= thr
+
+            # Pixel-per-meter scale at the torso plane (z = 0)
+            torso_scales = []
+            for a, b, default_len in _TORSO_REF_BONES:
+                if a < n_kpts and b < n_kpts and valid[a] and valid[b]:
+                    d_2d = float(np.linalg.norm(pts[b] - pts[a]))
+                    length_m = self._bone_length(a, b, default_len)
+                    if d_2d > 1e-3 and length_m > 0.0:
+                        torso_scales.append(d_2d / length_m)
+
+            if torso_scales:
+                torso_scale = float(max(torso_scales))
+                if p == 0:
+                    self._last_scale = torso_scale
+            elif self._last_scale is not None:
+                torso_scale = self._last_scale
+            else:
+                torso_scale = self.focal_length / self.ref_depth
+
+            # Torso plane is the origin (z = 0.0 in RDF: <0 towards camera, >0 away)
+            z = np.zeros(n_kpts, dtype=float)
+
+            # Slight forward offset for head front keypoints (nose, eyes)
+            if n_kpts > 0 and valid[0]:
+                z[0] = -0.10 * torso_scale
+            for eye_idx in (1, 2):
+                if n_kpts > eye_idx and valid[eye_idx]:
+                    z[eye_idx] = -0.08 * torso_scale
+
+            # Fallback depth along limbs via geometric foreshortening relative to z = 0
+            for parent, child, default_len, sign in _LIMB_TREE:
+                if parent >= n_kpts or child >= n_kpts:
+                    continue
+                if valid[parent] and valid[child]:
+                    length_px = torso_scale * self._bone_length(
+                        parent, child, default_len
+                    )
+                    d_2d = float(np.linalg.norm(pts[child] - pts[parent]))
+                    dz = sign * float(
+                        np.sqrt(max(0.0, length_px * length_px - d_2d * d_2d))
+                    )
+                    z[child] = z[parent] + dz
+                else:
+                    z[child] = z[parent]
+
+            # Override hands/arms using pinhole hand-to-torso scale ratio when WholeBody hands exist
+            if n_kpts >= 133:
+                for anchor, group_slice in _COCO133_GROUPS:
+                    z[group_slice] = z[anchor]
+
+                z_torso_m = self.focal_length / torso_scale
+                for elbow_idx, wrist_idx, hand_slice in hand_chains:
+                    h_pts = pts[hand_slice]
+                    h_valid = valid[hand_slice]
+                    hand_scales = []
+                    for i, j, length_m in palm_bones:
+                        if h_valid[i] and h_valid[j]:
+                            d_2d = float(np.linalg.norm(h_pts[j] - h_pts[i]))
+                            if d_2d > 1e-3:
+                                hand_scales.append(d_2d / length_m)
+                    if hand_scales:
+                        hand_scale = float(max(hand_scales))
+                        z_hand_m = self.focal_length / hand_scale
+                        dz_m = float(np.clip(z_hand_m - z_torso_m, -0.75, 0.35))
+                        dz_px = dz_m * torso_scale
+                        z[hand_slice] = dz_px
+                        z[wrist_idx] = dz_px
+                        z[elbow_idx] = 0.5 * dz_px
+
+            out[p, :, 2] = z
+
+        return out
+
     def predict(self, frame):
         keypoints, scores = self._model(frame)
         if keypoints.ndim == 3 and keypoints.shape[2] == 2:
-            keypoints = self._estimate_z(keypoints, scores)
+            # keypoints = self._estimate_z(keypoints, scores)
+            keypoints = self._estimate_z_torso_relative(keypoints, scores)
         if self._filter_fn is not None and self.filter_enabled:
-            keypoints = self._apply_filter(keypoints)
+            keypoints = self._apply_filter(keypoints, scores)
         if self.draw:
             self._plot_skeleton(keypoints, scores)
             return (

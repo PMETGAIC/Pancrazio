@@ -9,3 +9,4 @@ pyserial
 rerun-sdk
 mujoco 
 osqp
+numpy

@@ -5,3 +5,4 @@ scipy
 rerun-sdk
 mujoco 
 osqp
+numpy
