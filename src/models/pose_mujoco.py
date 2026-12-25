@@ -14,8 +14,8 @@ _Q_REST = {
 _W_POST = np.array([1.0, 1.0, 1.0, 5.0, 1.0, 1.0, 1.0])
 DEFAULTS = dict(
     scale=0.2, alpha=0.25, max_reach=0.62, min_z=0.05, max_y=-0.05,
-    tcp_z=0.155, lam=0.1, w_pos=8.0, w_rot=0.5, k_post=0.1, k_lim=10.0,
-    lim_margin=0.15, n_iter=20, max_step=0.25, max_frame_step=0.25,
+    tcp_z=0.155, lam=0.1, w_pos=8.0, w_rot=1.5, k_post=0.1, k_lim=10.0,
+    lim_margin=0.08, n_iter=20, max_step=0.25, max_frame_step=0.25,
 )
 
 
@@ -105,10 +105,8 @@ class OpenArmSim:
         q, Rf = np.empty(4), np.empty(9)
         mujoco.mju_mat2Quat(q, np.ascontiguousarray(R).ravel())
         if arm not in self._state:
-            ee = self.arms[arm]["ee_id"]
             self._state[arm] = dict(
-                c0=p.copy(), R0=R.copy(), f=p.copy(), qf=q.copy(),
-                p0=self.ee_pos(arm), Re0=self.d.xmat[ee].reshape(3, 3).copy(),
+                c0=p.copy(), f=p.copy(), qf=q.copy(), p0=self.ee_pos(arm),
             )
         s = self._state[arm]
         a = c["alpha"]
@@ -117,7 +115,7 @@ class OpenArmSim:
         s["qf"] /= np.linalg.norm(s["qf"])
         mujoco.mju_quat2Mat(Rf, s["qf"])
         p_rob = self._clamp(arm, s["p0"] + R_C2R @ ((s["f"] - s["c0"]) * c["scale"]))
-        R_rob = (R_C2R @ Rf.reshape(3, 3) @ s["R0"].T @ R_C2R.T) @ s["Re0"]
+        R_rob = R_C2R @ Rf.reshape(3, 3)
         return p_rob, (R_rob if rot is not None else None)
 
     def ik(

@@ -170,23 +170,25 @@ class HPE_model:
         if not np.all(np.isfinite(palm)) or np.all(palm == 0.0):
             return None, None
         center = palm.mean(axis=0) * scale
-        x = h[9] - h[0]
         if planar or np.ptp(palm[:, 2]) < 1e-6:
-            x = np.array([x[0], x[1], 0.0], dtype=float)
-            norm_x = np.linalg.norm(x)
-            if norm_x < 1e-6:
-                return center, np.eye(3)
-            x /= norm_x
-            z = np.array([0.0, 0.0, -1.0], dtype=float)
-        else:
-            norm_x = np.linalg.norm(x)
-            if norm_x < 1e-6:
-                return center, np.eye(3)
-            x = x / norm_x
-            v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
-            z = np.cross(x, v)
-            norm_z = np.linalg.norm(z)
-            z = np.array([0.0, 0.0, -1.0], dtype=float) if norm_z < 1e-6 else z / norm_z
+            u = (h[17, :2] - h[5, :2]) if arm == "left" else (h[5, :2] - h[17, :2])
+            if np.linalg.norm(u) < 1e-6:
+                return center, None
+            th = float(
+                np.clip(np.arctan2(u[1], u[0]), -np.deg2rad(85.0), np.deg2rad(85.0))
+            )
+            y_cam = np.array([-np.cos(th), -np.sin(th), 0.0], dtype=float)
+            z_cam = np.array([0.0, 0.0, -1.0], dtype=float)
+            return center, np.column_stack([np.cross(y_cam, z_cam), y_cam, z_cam])
+        x = h[9] - h[0]
+        norm_x = np.linalg.norm(x)
+        if norm_x < 1e-6:
+            return center, None
+        x = x / norm_x
+        v = (h[17] - h[5]) if arm == "left" else (h[5] - h[17])
+        z = np.cross(x, v)
+        norm_z = np.linalg.norm(z)
+        z = np.array([0.0, 0.0, -1.0], dtype=float) if norm_z < 1e-6 else z / norm_z
         return center, np.column_stack([x, np.cross(z, x), z])
 
     def _plot_skeleton(

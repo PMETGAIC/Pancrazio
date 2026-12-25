@@ -97,25 +97,30 @@ class TestOpenArmSim(unittest.TestCase):
 
     def test_ik_tracks_wrist_rotation(self):
         sim = OpenArmSim(alpha=1.0)
-        p0 = np.zeros(3)
-        sim.ik("left", p0, np.eye(3))
 
-        # 30 deg rotation around camera Z (in-plane wrist roll)
-        ang = np.deg2rad(30.0)
-        R_z = np.array(
-            [[np.cos(ang), -np.sin(ang), 0.0], [np.sin(ang), np.cos(ang), 0.0], [0.0, 0.0, 1.0]]
-        )
+        # 1. Flat horizontal hand (h5 and h17 horizontal) -> horizontal gripper jaws (Y_ee[2] ~ 0)
+        kpts_horiz = _make_hand_kpts()
+        c_l, R_l = HPE_model._hand_pose(kpts_horiz, "left")
         for _ in range(30):
-            q_l = sim.ik("left", p0, R_z)
+            q_l = sim.ik("left", c_l, R_l)
             sim.step(q_l, None, dt=1.0 / 30.0)
+        y_horiz = sim.d.xmat[sim.arms["left"]["ee_id"]].reshape(3, 3)[:, 1]
+        self.assertLess(abs(float(y_horiz[2])), 0.1, f"expected horizontal jaws, got Y={y_horiz}")
 
-        _, R_target = sim.targets["left"]
-        cur_R = sim.d.xmat[sim.arms["left"]["ee_id"]].reshape(3, 3)
-        err = float(np.linalg.norm(rot_err(R_target, cur_R)))
-        self.assertLess(err, 0.15, f"wrist rotation did not converge: err={err:.4f} rad")
+        # 2. Perpendicular hand (h5 and h17 vertical) -> perpendicular gripper jaws (|Y_ee[2]| > 0.9)
+        kpts_vert = _make_hand_kpts()
+        lx, ly, lz = 220.0, 240.0, 0.0
+        kpts_vert[91 + 5] = [lx, ly - 15.0, lz]
+        kpts_vert[91 + 17] = [lx, ly + 15.0, lz]
+        c_v, R_v = HPE_model._hand_pose(kpts_vert, "left")
+        for _ in range(40):
+            q_l = sim.ik("left", c_v, R_v)
+            sim.step(q_l, None, dt=1.0 / 30.0)
+        y_vert = sim.d.xmat[sim.arms["left"]["ee_id"]].reshape(3, 3)[:, 1]
+        self.assertGreater(abs(float(y_vert[2])), 0.9, f"expected vertical jaws, got Y={y_vert}")
 
-        # rot=None works cleanly for position-only IK
-        q_pos_only = sim.ik("left", p0, rot=None)
+        # 3. rot=None works cleanly for position-only IK
+        q_pos_only = sim.ik("left", c_l, rot=None)
         self.assertEqual(q_pos_only.shape, (7,))
 
     def test_ee_pos_is_centered_between_fingers(self):
